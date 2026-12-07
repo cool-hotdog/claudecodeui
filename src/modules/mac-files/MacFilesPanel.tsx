@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import MacFileTree from '@/modules/mac-files/MacFileTree';
@@ -35,22 +35,20 @@ function readStoredSource(): FileSource {
 export default function MacFilesPanel({ renderVpsTree, onFileOpen, vpsRevealRequest }: MacFilesPanelProps) {
   const text = useMacText();
   const { state } = useMacStatus();
-  const [source, setSource] = useState<FileSource>(readStoredSource);
-
-  useEffect(() => {
-    if (vpsRevealRequest) {
-      setSource('vps');
-    }
-  }, [vpsRevealRequest]);
+  const [storedSource, setStoredSource] = useState<FileSource>(readStoredSource);
+  // The reveal request the user has already moved past by picking a source themselves.
+  const [dismissedReveal, setDismissedReveal] = useState<unknown>(vpsRevealRequest);
+  const source: FileSource = vpsRevealRequest && vpsRevealRequest !== dismissedReveal ? 'vps' : storedSource;
 
   const choose = useCallback((next: FileSource) => {
-    setSource(next);
+    setStoredSource(next);
+    setDismissedReveal(vpsRevealRequest);
     try {
       window.localStorage.setItem(SOURCE_STORAGE_KEY, next);
     } catch {
       // Storage may be unavailable (private mode); the choice then lasts for this page only.
     }
-  }, []);
+  }, [vpsRevealRequest]);
 
   if (state === 'disabled') {
     return <>{renderVpsTree()}</>;

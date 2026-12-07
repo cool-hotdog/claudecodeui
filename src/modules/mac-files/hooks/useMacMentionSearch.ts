@@ -15,6 +15,8 @@ export type MacMentionItem = {
 };
 
 const DEBOUNCE_MS = 200;
+// Stable empty result so consumers' memoized lists do not change identity on every render.
+const NO_ITEMS: MacMentionItem[] = [];
 const RESULT_LIMIT = 8;
 
 /**
@@ -25,12 +27,13 @@ const RESULT_LIMIT = 8;
  */
 export function useMacMentionSearch(query: string | null): MacMentionItem[] {
   const { state } = useMacStatus();
-  const [items, setItems] = useState<MacMentionItem[]>([]);
+  // Results are tagged with their query so a stale answer is never shown for a newer one.
+  const [result, setResult] = useState<{ query: string; items: MacMentionItem[] }>({ query: '', items: [] });
   const trimmed = query?.trim() ?? '';
+  const enabled = state === 'online' && trimmed !== '';
 
   useEffect(() => {
-    if (state !== 'online' || !trimmed) {
-      setItems([]);
+    if (!enabled) {
       return undefined;
     }
 
@@ -39,18 +42,18 @@ export function useMacMentionSearch(query: string | null): MacMentionItem[] {
       macFilesApi.search(trimmed, RESULT_LIMIT, controller.signal)
         .then(({ results }) => {
           if (!controller.signal.aborted) {
-            setItems(results.map((entry) => ({
+            setResult({ query: trimmed, items: results.map((entry) => ({
               name: entry.type === 'directory' ? `${entry.name}/` : entry.name,
               path: formatMacReference(entry.path),
               displayPath: toDisplayMacPath(entry.path),
               source: 'mac' as const,
               kind: entry.type,
-            })));
+            })) });
           }
         })
         .catch(() => {
           if (!controller.signal.aborted) {
-            setItems([]);
+            setResult({ query: trimmed, items: [] });
           }
         });
     }, DEBOUNCE_MS);
@@ -59,7 +62,7 @@ export function useMacMentionSearch(query: string | null): MacMentionItem[] {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [state, trimmed]);
+  }, [enabled, trimmed]);
 
-  return items;
+  return enabled && result.query === trimmed ? result.items : NO_ITEMS;
 }
