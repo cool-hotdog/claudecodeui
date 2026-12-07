@@ -22,6 +22,7 @@ import { readUserPreference } from '@/shared/userSettings';
 import type { AttachmentRejection, BackgroundSendChoice, BackgroundSendPrompt, CommandModalPayload, CostCommandData, HelpCommandData, MarkSessionProcessing, ModelCommandData, PendingSteer, QueuedDraft, SessionActivityMap, StatusCommandData, SteerOutcome,QueuedSendOptions,ChatAttachment,ChatMessage,PendingPermissionRequest,PermissionMode,SessionEstablishedContext,Project,ProjectSession,LLMProvider,SlashCommand } from '@/shared/types';
 import { grantClaudeToolPermission } from '@/modules/chat/utils/chatPermissions';
 import { uploadAttachmentFiles } from '@/modules/chat/utils/uploadAttachmentFiles';
+import { appendMacReferenceNote, useMacDropHandling } from '@/modules/mac-files';
 import {
   appendQueuedMessage,
   clearQueuedMessage,
@@ -805,11 +806,30 @@ export function useChatComposerState({
   // No `maxSize` / `maxFiles` here: react-dropzone would set those files aside
   // before `onDrop` (and `maxFiles` refuses the whole drop, not just the extra
   // files), so `handleAttachmentFiles` applies both limits itself and reports them.
-  const { getRootProps, getInputProps, isDragActive, open } = useDropzone({
-    onDrop: (acceptedFiles) => handleAttachmentFiles(acceptedFiles),
+  // Drops become Mac path references when they can be matched to a Mac file;
+  // everything else keeps the regular attachment behavior.
+  const macDrop = useMacDropHandling({ textareaRef, setInput });
+  const {
+    getRootProps: getDropzoneRootProps,
+    getInputProps,
+    isDragActive,
+    open,
+  } = useDropzone({
+    onDrop: (acceptedFiles) => {
+      void macDrop.routeDroppedFiles(acceptedFiles, handleAttachmentFiles);
+    },
     noClick: true,
     noKeyboard: true,
   });
+  // Capture-phase handlers take drags from the Mac file tree before the dropzone sees them.
+  const getRootProps = useCallback(
+    (props: Record<string, unknown> = {}) => getDropzoneRootProps({
+      ...props,
+      onDragOverCapture: macDrop.handleDragOverCapture,
+      onDropCapture: macDrop.handleDropCapture,
+    }),
+    [getDropzoneRootProps, macDrop.handleDragOverCapture, macDrop.handleDropCapture],
+  );
 
   // Snapshot of everything `chat.send` needs beyond the text itself. Built at
   // send time for immediate sends and at queue time for queued ones, so a
@@ -1361,7 +1381,8 @@ export function useChatComposerState({
         }
       }
 
-      const messageContent = currentInput;
+      // Tells Claude to read `mac:` references through the mac MCP server, not on the VPS.
+      const messageContent = appendMacReferenceNote(currentInput);
 
       let uploadedAttachments = previouslyUploadedAttachments;
       if (uploadedAttachments.length === 0 && currentAttachments.length > 0) {

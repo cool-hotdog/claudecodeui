@@ -3,6 +3,7 @@ import type { Dispatch, KeyboardEvent, RefObject, SetStateAction } from 'react';
 
 import { api } from '@/shared/api';
 import { escapeRegExp } from '@/modules/chat/utils/chatFormatting';
+import { useMacMentionSearch } from '@/modules/mac-files';
 import type { Project } from '@/shared/types';
 
 type ProjectFileNode = {
@@ -14,8 +15,12 @@ type ProjectFileNode = {
 
 export type MentionableFile = {
   name: string;
+  // Text inserted into the message.
   path: string;
   relativePath?: string;
+  // Set on Mac results: shown with a badge and `displayPath` instead of the inserted reference.
+  source?: 'mac';
+  displayPath?: string;
 };
 
 type UseFileMentionsOptions = {
@@ -58,7 +63,9 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
   const projectId = selectedProject?.projectId;
   const [fileList, setFileList] = useState<MentionableFile[]>([]);
   const [fileMentions, setFileMentions] = useState<string[]>([]);
-  const [filteredFiles, setFilteredFiles] = useState<MentionableFile[]>([]);
+  const [projectMatches, setFilteredFiles] = useState<MentionableFile[]>([]);
+  // The text typed after `@`, or null while the dropdown is closed; drives the Mac search.
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [showFileDropdown, setShowFileDropdown] = useState(false);
   const [selectedFileIndex, setSelectedFileIndex] = useState(-1);
   const [cursorPosition, setCursorPosition] = useState(0);
@@ -142,6 +149,7 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
     if (lastAtIndex === -1) {
       setShowFileDropdown(false);
       setAtSymbolPosition(-1);
+      setMentionQuery(null);
       return;
     }
 
@@ -149,8 +157,11 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
     if (textAfterAt.includes(' ')) {
       setShowFileDropdown(false);
       setAtSymbolPosition(-1);
+      setMentionQuery(null);
       return;
     }
+
+    setMentionQuery(textAfterAt);
 
     setAtSymbolPosition(lastAtIndex);
     setShowFileDropdown(true);
@@ -166,6 +177,18 @@ export function useFileMentions({ selectedProject, input, setInput, textareaRef 
 
     setFilteredFiles(matchingFiles);
   }, [input, cursorPosition, fileList]);
+
+  const macMatches = useMacMentionSearch(showFileDropdown ? mentionQuery : null);
+
+  // Mac results come first (the Mac is the default file source); they arrive a
+  // moment after the project matches, so the highlighted row is reset then.
+  const filteredFiles = useMemo<MentionableFile[]>(
+    () => [...macMatches, ...projectMatches],
+    [macMatches, projectMatches],
+  );
+  useEffect(() => {
+    setSelectedFileIndex(-1);
+  }, [macMatches]);
 
   const activeFileMentions = useMemo(() => {
     if (!input || fileMentions.length === 0) {

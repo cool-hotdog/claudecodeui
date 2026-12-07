@@ -403,8 +403,13 @@ export default function ChatComposer({
                   onSelectFile(file);
                 }}
               >
-                <div className="text-sm font-medium">{file.name}</div>
-                <div className="font-mono text-xs text-muted-foreground">{file.path}</div>
+                <div className="flex items-center gap-1.5 text-sm font-medium">
+                  {file.source === 'mac' && (
+                    <span className="rounded bg-blue-500/15 px-1 text-[10px] font-semibold uppercase text-blue-600 dark:text-blue-300">Mac</span>
+                  )}
+                  {file.name}
+                </div>
+                <div className="font-mono text-xs text-muted-foreground">{file.displayPath ?? file.path}</div>
               </div>
             ))}
           </div>

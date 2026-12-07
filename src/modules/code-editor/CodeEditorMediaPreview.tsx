@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { api } from '@/shared/api';
 import type { CodeEditorFile,PreviewKind } from '@/shared/types';
 import { getPreviewMimeType } from '@/modules/code-editor/utils/previewableFile';
+import { macFilesApi, parseMacEditorPath } from '@/modules/mac-files';
 
 type CodeEditorMediaPreviewProps = {
   file: CodeEditorFile;
@@ -54,8 +55,11 @@ export default function CodeEditorMediaPreview({
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const sourceKey = `${projectId ?? ''}:${file.path}:${kind}`;
 
+  // Mac images come from the Mac Files API and need no project.
+  const macPath = parseMacEditorPath(file.path);
+
   useEffect(() => {
-    if (!projectId) {
+    if (!projectId && !macPath) {
       setUrl(null);
       setLoadedKey(null);
       setError(labels.error);
@@ -75,7 +79,9 @@ export default function CodeEditorMediaPreview({
         // The content endpoint requires the auth header, so we fetch the bytes
         // ourselves and hand the media element a blob URL instead of a bare src.
         // Fetching a blob (rather than streaming) also lets <video>/<audio> seek.
-        const response = await api.readFileBlob(projectId, file.path, { signal: controller.signal });
+        const response = macPath
+          ? await macFilesApi.readImage(macPath, { signal: controller.signal })
+          : await api.readFileBlob(projectId as string, file.path, { signal: controller.signal });
 
         if (!response.ok) {
           throw new Error(`Request failed with status ${response.status}`);

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, type Dispatch, type SetStateAction, useS
 
 import { ChatInterface } from '@/modules/chat';
 import { FileTree } from '@/modules/file-tree';
+import { MacFilesPanel } from '@/modules/mac-files';
 import { StandaloneShell } from '@/modules/standalone-shell';
 import { GitPanel } from '@/modules/git-panel';
 import { PluginTabContent } from '@/modules/plugins';
@@ -185,10 +186,16 @@ function WorkspaceMain({
 
           {activeTab === 'files' && (
             <div className="h-full overflow-hidden">
-              <FileTree
-                selectedProject={selectedProject}
+              <MacFilesPanel
                 onFileOpen={handleFileOpen}
-                revealDirectory={revealDirectory}
+                vpsRevealRequest={revealDirectory}
+                renderVpsTree={() => (
+                  <FileTree
+                    selectedProject={selectedProject}
+                    onFileOpen={handleFileOpen}
+                    revealDirectory={revealDirectory}
+                  />
+                )}
               />
             </div>
           )}

@@ -1,5 +1,6 @@
 import { EditorView } from '@codemirror/view';
 import { unifiedMergeView } from '@codemirror/merge';
+import { EditorState } from '@codemirror/state';
 import type { Extension } from '@codemirror/state';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -74,6 +75,7 @@ export default function CodeEditor({
     handleSave,
     handleDownload,
     handleDownloadOriginal,
+    readOnlyReason,
   } = useCodeEditorDocument({
     file,
     projectPath,
@@ -222,6 +224,12 @@ export default function CodeEditor({
     wordWrap,
   ]);
 
+  // Mac files that cannot be saved back byte-exactly are shown read-only.
+  const surfaceExtensions = useMemo(
+    () => (readOnlyReason ? [...extensions, EditorState.readOnly.of(true), EditorView.editable.of(false)] : extensions),
+    [extensions, readOnlyReason],
+  );
+
   useEditorKeyboardShortcuts({
     onSave: handleSave,
     onClose: requestClose,
@@ -336,6 +344,12 @@ export default function CodeEditor({
             }}
           />
 
+          {readOnlyReason && !saveError && (
+            <div className="border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-800 dark:border-amber-900/40 dark:bg-amber-900/20 dark:text-amber-300">
+              {readOnlyReason}
+            </div>
+          )}
+
           {saveError && (
             <div className="border-b border-red-200 bg-red-50 px-3 py-1.5 text-xs text-red-700 dark:border-red-900/40 dark:bg-red-900/20 dark:text-red-300">
               {saveError}
@@ -351,7 +365,7 @@ export default function CodeEditor({
               isDarkMode={isDarkMode}
               fontSize={fontSize}
               showLineNumbers={showLineNumbers}
-              extensions={extensions}
+              extensions={surfaceExtensions}
               gotoTarget={gotoTarget}
             />
           </div>

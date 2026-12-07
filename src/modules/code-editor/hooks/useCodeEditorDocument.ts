@@ -5,6 +5,7 @@ import type { CodeEditorFile } from '@/shared/types';
 import { downloadBlob } from '@/shared/utils';
 import { isBinaryFile } from '@/modules/code-editor/utils/binaryFile';
 import { getPreviewKind } from '@/modules/code-editor/utils/previewableFile';
+import { getMacPreviewMode, getMacText, macFilesApi, parseMacEditorPath } from '@/modules/mac-files';
 
 type UseCodeEditorDocumentParams = {
   file: CodeEditorFile;
@@ -35,9 +36,16 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
   const [saveSuccess, setSaveSuccess] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [isBinary, setIsBinary] = useState(false);
+  // Set for Mac files that cannot be saved back safely (see the Mac Files module).
+  const [readOnlyReason, setReadOnlyReason] = useState<string | null>(null);
+  // `mac:`-prefixed paths are files on the user's Mac, served by the Mac Files API.
+  const macPath = parseMacEditorPath(file.path);
+  const macPreviewMode = macPath ? getMacPreviewMode(file.name) : null;
   // Some binaries (images, PDFs, audio, video) can be rendered natively, so the
   // editor shows an inline preview instead of the generic binary placeholder.
-  const previewKind = getPreviewKind(file.name);
+  // The Mac can only hand back image bytes; its PDFs and Office files load as extracted text.
+  const previewKind = macPath ? (macPreviewMode === 'image' ? 'image' : null) : getPreviewKind(file.name);
+  const isBinaryName = macPath ? macPreviewMode === 'binary' : isBinaryFile(file.name);
   // `fileProjectId` is the DB primary key passed down from the editor sidebar;
   // the fallback to `projectPath` preserves older callers that didn't yet
   // propagate the identifier.
@@ -69,19 +77,20 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
         // Any save still in flight or failed belongs to the previous file.
         setSaving(false);
         setSaveError(null);
+        setReadOnlyReason(null);
 
         // Natively previewable media (image/pdf/audio/video) is rendered by
         // CodeEditorMediaPreview, so there is nothing to read as text here.
         // Clear any buffer left over from a previously opened text file so a
         // stray save can't write stale content over the binary file.
-        if (getPreviewKind(file.name)) {
+        if (previewKind) {
           applyLoadedContent('');
           setLoading(false);
           return;
         }
 
         // Check if file is binary by extension
-        if (isBinaryFile(file.name)) {
+        if (isBinaryName) {
           applyLoadedContent('');
           setIsBinary(true);
           setLoading(false);
@@ -92,6 +101,21 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
         if (file.diffInfo && fileDiffNewString !== undefined && fileDiffOldString !== undefined) {
           applyLoadedContent(fileDiffNewString);
           setLoading(false);
+          return;
+        }
+
+        if (macPath) {
+          const macFile = await macFilesApi.readFile(macPath);
+          if (isStaleLoad()) {
+            return;
+          }
+          applyLoadedContent(macFile.content);
+          // CodeMirror normalises CRLF to LF, so saving would silently rewrite line endings.
+          setReadOnlyReason(
+            macFile.editable
+              ? (macFile.content.includes('\r') ? getMacText(navigator.language).crlfReadOnly : null)
+              : (macFile.readOnlyReason ?? getMacText(navigator.language).readOnly),
+          );
           return;
         }
 
@@ -123,12 +147,16 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
     };
 
     loadFileContent();
-  }, [file.diffInfo, file.name, fileDiffNewString, fileDiffOldString, fileName, filePath, fileProjectId]);
+  }, [file.diffInfo, file.name, fileDiffNewString, fileDiffOldString, fileName, filePath, fileProjectId, isBinaryName, macPath, previewKind]);
 
   const handleSave = useCallback(async () => {
     // Preview-only and binary files have no editable text buffer; never write
     // them back (e.g. via Cmd/Ctrl+S) or we'd corrupt the file on disk.
-    if (previewKind || isBinaryFile(fileName)) {
+    if (previewKind || isBinaryName) {
+      return;
+    }
+    if (readOnlyReason) {
+      setSaveError(readOnlyReason);
       return;
     }
 
@@ -139,6 +167,17 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
     setSaveError(null);
 
     try {
+      if (macPath) {
+        await macFilesApi.saveFile(macPath, content);
+        if (isStaleSave()) {
+          return;
+        }
+        setSavedContent(content);
+        setSaveSuccess(true);
+        setTimeout(() => setSaveSuccess(false), 2000);
+        return;
+      }
+
       if (!fileProjectId) {
         throw new Error('Missing project identifier');
       }
@@ -181,7 +220,7 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
         setSaving(false);
       }
     }
-  }, [content, filePath, fileProjectId, previewKind, fileName]);
+  }, [content, filePath, fileProjectId, previewKind, isBinaryName, macPath, readOnlyReason]);
 
   const handleDownload = useCallback(() => {
     downloadBlob(new Blob([content], { type: 'text/plain' }), file.name);
@@ -191,6 +230,18 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
   // endpoint (the one the Files tab downloads through) rather than `content`.
   // Rejects on failure so the caller can show it.
   const handleDownloadOriginal = useCallback(async () => {
+    if (macPath) {
+      if (macPreviewMode !== 'image') {
+        throw new Error(getMacText(navigator.language).binaryDownload);
+      }
+      const macResponse = await macFilesApi.readImage(macPath);
+      if (!macResponse.ok) {
+        throw new Error(`Failed to download file (${macResponse.status})`);
+      }
+      downloadBlob(await macResponse.blob(), fileName);
+      return;
+    }
+
     if (!fileProjectId) {
       throw new Error('Missing project identifier');
     }
@@ -201,7 +252,7 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
     }
 
     downloadBlob(await response.blob(), fileName);
-  }, [fileName, filePath, fileProjectId]);
+  }, [fileName, filePath, fileProjectId, macPath, macPreviewMode]);
 
   // The baseline only changes on load and save, so it is not re-normalised on
   // every keystroke.
@@ -235,5 +286,7 @@ export const useCodeEditorDocument = ({ file, projectPath }: UseCodeEditorDocume
     handleSave,
     handleDownload,
     handleDownloadOriginal,
+    readOnlyReason,
+    macPath,
   };
 };
