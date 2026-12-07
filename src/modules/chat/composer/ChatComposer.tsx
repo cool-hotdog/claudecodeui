@@ -45,6 +45,9 @@ import ComposerSendMenu from '@/modules/chat/composer/ComposerSendMenu';
 type MentionableFile = {
   name: string;
   path: string;
+  // Mac search results (see the mac-files module): badge and display path.
+  source?: 'mac';
+  displayPath?: string;
 };
 
 // A stable empty default, so a composer with no steered messages (every
