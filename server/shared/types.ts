@@ -1852,3 +1852,132 @@ export type CliApplication = {
 export type SandboxCommandService = {
   execute(argumentsList: string[]): Promise<number>;
 };
+
+//----------------- MAC FILES MODULE CONTRACTS ------------
+
+/**
+ * Connection state of the Mac Desktop Commander MCP gateway.
+ *
+ * `disabled` means the feature is not configured (no gateway URL or no roots),
+ * `online` means the last call succeeded, `offline` means the tunnel or the Mac
+ * is unreachable, and `auth_failed` means the gateway rejected the API key.
+ * Consumers must never silently fall back to VPS files when the state is not
+ * `online`.
+ */
+export type MacConnectionState = 'disabled' | 'online' | 'offline' | 'auth_failed';
+
+/**
+ * Normalized result of one MCP `tools/call` request.
+ *
+ * `text` is the concatenation of every text content part and `images` holds the
+ * base64 image parts. `isError` mirrors the MCP `isError` flag; tool failures
+ * are returned (not thrown) so callers can map messages such as ENOENT.
+ */
+export type MacMcpToolResult = {
+  isError: boolean;
+  text: string;
+  images: Array<{ data: string; mimeType: string }>;
+};
+
+/**
+ * Options accepted by a single MCP tool call.
+ *
+ * `signal` cancels the HTTP request when the browser request is aborted, and
+ * `timeoutMs` overrides the client's default per-call timeout.
+ */
+export type MacMcpCallOptions = {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+};
+
+/**
+ * Standalone MCP client for the Mac gateway used by the Mac Files service.
+ *
+ * It owns the MCP session lifecycle (initialize, session id, re-initialize on
+ * expiry) and the connection state. `callTool` throws an `AppError` with code
+ * `MAC_OFFLINE` or `MAC_AUTH_FAILED` when the gateway cannot be used.
+ */
+export type MacMcpClient = {
+  callTool(name: string, args: Record<string, unknown>, options?: MacMcpCallOptions): Promise<MacMcpToolResult>;
+  getState(): MacConnectionState;
+  probe(): Promise<MacConnectionState>;
+};
+
+/**
+ * Lexical path policy for the Mac filesystem.
+ *
+ * `resolve` validates a client-supplied absolute path and returns the canonical
+ * path to send to the Mac, or throws a 400/403 `AppError`. `isVisibleName` is
+ * the single rule deciding whether a directory entry may be shown, searched,
+ * read or written. The policy is purely lexical; symlink checks are done by the
+ * service because they need the Mac.
+ */
+export type MacPathPolicy = {
+  readonly roots: ReadonlyArray<{ name: string; path: string }>;
+  resolve(inputPath: string): string;
+  isVisibleName(name: string): boolean;
+  isVisiblePath(absolutePath: string): boolean;
+  isRootPath(absolutePath: string): boolean;
+};
+
+/**
+ * One visible entry of a Mac directory listing or search result.
+ *
+ * `path` is always the canonical absolute Mac path inside an allowed root.
+ */
+export type MacEntry = {
+  name: string;
+  path: string;
+  type: 'file' | 'directory';
+};
+
+/**
+ * Text file payload returned to the editor.
+ *
+ * `modified` is the Mac mtime at read time and must be sent back on save for
+ * conflict detection. `editable` is false when the content could not be
+ * round-tripped byte-exactly through the MCP text interface.
+ */
+export type MacTextFile = {
+  path: string;
+  content: string;
+  size: number;
+  modified: string;
+  editable: boolean;
+  readOnlyReason: string | null;
+};
+
+/**
+ * Binary preview payload (images) served by the content route.
+ */
+export type MacBinaryFile = {
+  contentType: string;
+  data: Buffer;
+};
+
+/**
+ * Candidate returned when resolving a file dropped from Finder by its browser
+ * metadata (name, size, last-modified time).
+ */
+export type MacDropMatch = MacEntry & {
+  size: number;
+  modified: string;
+};
+
+/**
+ * Application-service surface consumed by the Mac Files HTTP routes.
+ *
+ * Every method validates paths through the Mac path policy and fails with an
+ * `AppError` (400/403/404/409/503) instead of touching the Mac outside the
+ * configured roots.
+ */
+export type MacFilesServices = {
+  getStatus(): Promise<{ state: MacConnectionState; roots: Array<{ name: string; path: string }> }>;
+  listDirectory(path: string | null, signal?: AbortSignal): Promise<{ path: string | null; entries: MacEntry[] }>;
+  readTextFile(path: string, signal?: AbortSignal): Promise<MacTextFile>;
+  readBinaryFile(path: string, signal?: AbortSignal): Promise<MacBinaryFile>;
+  saveTextFile(path: string, content: string, expectedModified: string): Promise<{ modified: string; size: number }>;
+  search(query: string, limit: number, signal?: AbortSignal): Promise<{ results: MacEntry[]; partial: boolean }>;
+  resolveDroppedFile(input: { name: string; size: number; lastModified: number }, signal?: AbortSignal): Promise<MacDropMatch[]>;
+  refreshIndex(): Promise<{ directories: number; partial: boolean }>;
+};
