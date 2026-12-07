@@ -36,7 +36,7 @@ test('reports the disabled state and 503 for everything else when unconfigured',
     assert.deepEqual(await (await fetch(`${baseUrl}/status`)).json(), { state: 'disabled', roots: [] });
     const response = await fetch(`${baseUrl}/list`);
     assert.equal(response.status, 503);
-    assert.equal((await response.json()).code, 'MAC_DISABLED');
+    assert.equal(((await response.json()) as { code: string }).code, 'MAC_DISABLED');
   });
 });
 

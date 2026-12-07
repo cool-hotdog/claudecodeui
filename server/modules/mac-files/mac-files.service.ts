@@ -31,6 +31,11 @@ type FileInfo = {
   isFile: boolean;
 };
 
+type DropCandidate = {
+  match: MacDropMatch;
+  exact: boolean;
+};
+
 type DirectoryIndex = {
   directories: Array<{ path: string; name: string; comparableName: string }>;
   loadedAt: number;
@@ -599,18 +604,18 @@ export function createMacFilesService(dependencies: MacFilesServiceDependencies)
         .filter((candidate) => toComparable(path.posix.basename(candidate)) === comparableName)
         .slice(0, 12);
 
-      const matches = (await Promise.all(candidates.map(async (candidate) => {
+      const matches = (await Promise.all(candidates.map(async (candidate): Promise<DropCandidate | null> => {
         try {
           const info = await getInfo(candidate, signal);
           const modifiedMs = Date.parse(info.modified);
           const exact = info.size === input.size && Math.abs(modifiedMs - input.lastModified) <= 2_000;
           return info.isFile && info.size === input.size
-            ? { match: { name, path: candidate, type: 'file' as const, size: info.size, modified: info.modified }, exact }
+            ? { match: { name, path: candidate, type: 'file', size: info.size, modified: info.modified }, exact }
             : null;
         } catch {
           return null;
         }
-      }))).filter((item): item is { match: MacDropMatch; exact: boolean } => item !== null);
+      }))).filter((item): item is DropCandidate => item !== null);
 
       if (matches.length === 0 && input.size <= 4096) {
         // Finder reports folders as tiny "files"; fall back to a folder-name match from the index.
