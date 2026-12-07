@@ -1,8 +1,7 @@
 import { useCallback } from 'react';
 import type { Dispatch, DragEvent, RefObject, SetStateAction } from 'react';
 
-import { useMacStatus } from '@/modules/mac-files/hooks/useMacStatus';
-import { macFilesApi } from '@/modules/mac-files/utils/macFilesApi';
+import { isMacFilesKnownDisabled, macFilesApi } from '@/modules/mac-files/utils/macFilesApi';
 import { formatMacReference } from '@/modules/mac-files/utils/macReferences';
 
 /** Drag payload type set by the Mac file tree. */
@@ -26,8 +25,6 @@ type UseMacDropHandlingOptions = {
  *   the regular attachment upload.
  */
 export function useMacDropHandling({ textareaRef, setInput }: UseMacDropHandlingOptions) {
-  const { state } = useMacStatus();
-
   const insertReferences = useCallback((macPaths: string[]) => {
     if (macPaths.length === 0) {
       return;
@@ -69,7 +66,8 @@ export function useMacDropHandling({ textareaRef, setInput }: UseMacDropHandling
   }, [insertReferences]);
 
   const routeDroppedFiles = useCallback(async (files: File[], attachFiles: (files: File[]) => void) => {
-    if (state !== 'online' || files.length === 0) {
+    // No status subscription here: an offline Mac makes resolveDrop fail and the files stay attachments.
+    if (files.length === 0 || isMacFilesKnownDisabled()) {
       attachFiles(files);
       return;
     }
@@ -93,7 +91,7 @@ export function useMacDropHandling({ textareaRef, setInput }: UseMacDropHandling
     if (unresolved.length > 0) {
       attachFiles(unresolved);
     }
-  }, [insertReferences, state]);
+  }, [insertReferences]);
 
   return { handleDragOverCapture, handleDropCapture, routeDroppedFiles };
 }

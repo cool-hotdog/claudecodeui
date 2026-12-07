@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { useMacStatus } from '@/modules/mac-files/hooks/useMacStatus';
-import { macFilesApi } from '@/modules/mac-files/utils/macFilesApi';
+import { isMacFilesKnownDisabled, macFilesApi } from '@/modules/mac-files/utils/macFilesApi';
 import { formatMacReference, toDisplayMacPath } from '@/modules/mac-files/utils/macReferences';
 
 /** One `@` dropdown row for a Mac file or folder; structurally compatible with the chat module's mention rows. */
@@ -22,15 +21,15 @@ const RESULT_LIMIT = 8;
 /**
  * Searches the Mac (folders from the server-side index, files natively on the
  * Mac) for the current `@` query. Used by the chat module's file mentions.
- * Returns nothing while the Mac is not online, for an empty query, or when
- * `query` is null (dropdown closed). Superseded requests are aborted.
+ * It does not subscribe to the status poller: a request is made only for a
+ * non-empty query, and an offline/disabled Mac simply yields no rows.
+ * Superseded requests are aborted.
  */
 export function useMacMentionSearch(query: string | null): MacMentionItem[] {
-  const { state } = useMacStatus();
   // Results are tagged with their query so a stale answer is never shown for a newer one.
   const [result, setResult] = useState<{ query: string; items: MacMentionItem[] }>({ query: '', items: [] });
   const trimmed = query?.trim() ?? '';
-  const enabled = state === 'online' && trimmed !== '';
+  const enabled = trimmed !== '' && !isMacFilesKnownDisabled();
 
   useEffect(() => {
     if (!enabled) {
