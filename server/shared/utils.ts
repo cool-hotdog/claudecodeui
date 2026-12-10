@@ -393,14 +393,28 @@ export async function validateWorkspacePath(requestedPath: string): Promise<Work
     const absolutePath = path.resolve(normalizedRequestedPath);
     const normalizedPath = normalizeProjectPath(absolutePath);
 
-    if (FORBIDDEN_WORKSPACE_PATHS.includes(normalizedPath) || normalizedPath === '/') {
+    // The configured workspace root is always usable, even when it is one of the
+    // system directories below. Running as root makes the home directory (and so
+    // the default root) `/root`; without this every folder would be rejected.
+    // CLOUDCLI_ALLOW_SYSTEM_DIRS=1 turns the deny list off entirely, for a
+    // single-user server where every folder is the owner's own.
+    const allowSystemDirectories = process.env.CLOUDCLI_ALLOW_SYSTEM_DIRS === '1';
+    const normalizedWorkspaceRoot = normalizeProjectPath(path.resolve(WORKSPACES_ROOT));
+    const forbiddenWorkspacePaths = allowSystemDirectories ? [] : FORBIDDEN_WORKSPACE_PATHS.filter(
+      (forbiddenPath) => normalizeProjectPath(forbiddenPath) !== normalizedWorkspaceRoot,
+    );
+
+    if (
+      (forbiddenWorkspacePaths.includes(normalizedPath) || (normalizedPath === '/' && !allowSystemDirectories))
+      && normalizedPath !== normalizedWorkspaceRoot
+    ) {
       return {
         valid: false,
         error: 'Cannot use system-critical directories as workspace locations',
       };
     }
 
-    for (const forbiddenPath of FORBIDDEN_WORKSPACE_PATHS) {
+    for (const forbiddenPath of forbiddenWorkspacePaths) {
       const normalizedForbiddenPath = normalizeProjectPath(forbiddenPath);
       if (
         normalizedPath === normalizedForbiddenPath
@@ -445,7 +459,7 @@ export async function validateWorkspacePath(requestedPath: string): Promise<Work
 
     const resolvedWorkspaceRoot = normalizeProjectPath(await realpath(WORKSPACES_ROOT));
     if (
-      !resolvedPath.startsWith(`${resolvedWorkspaceRoot}${path.sep}`)
+      !resolvedPath.startsWith(resolvedWorkspaceRoot.endsWith(path.sep) ? resolvedWorkspaceRoot : `${resolvedWorkspaceRoot}${path.sep}`)
       && resolvedPath !== resolvedWorkspaceRoot
     ) {
       return {
@@ -462,7 +476,7 @@ export async function validateWorkspacePath(requestedPath: string): Promise<Work
         const resolvedSymlinkPath = path.resolve(path.dirname(absolutePath), symlinkTarget);
         const realSymlinkPath = await realpath(resolvedSymlinkPath);
         if (
-          !realSymlinkPath.startsWith(`${resolvedWorkspaceRoot}${path.sep}`)
+          !realSymlinkPath.startsWith(resolvedWorkspaceRoot.endsWith(path.sep) ? resolvedWorkspaceRoot : `${resolvedWorkspaceRoot}${path.sep}`)
           && realSymlinkPath !== resolvedWorkspaceRoot
         ) {
           return {
