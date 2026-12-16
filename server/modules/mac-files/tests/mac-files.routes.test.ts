@@ -51,13 +51,13 @@ test('passes parsed list, file and search parameters to the service', async () =
 
   await withServer(services, async (baseUrl) => {
     await fetch(`${baseUrl}/list`);
-    await fetch(`${baseUrl}/list?path=${encodeURIComponent('/Users/james/Desktop/概率 统计')}`);
+    await fetch(`${baseUrl}/list?path=${encodeURIComponent('/Users/alice/Desktop/线性 代数')}`);
     const missing = await fetch(`${baseUrl}/file?path=${encodeURIComponent('/x')}`);
     assert.equal(missing.status, 404);
     assert.deepEqual(await missing.json(), { error: 'nope', code: 'MAC_NOT_FOUND' });
     assert.equal((await fetch(`${baseUrl}/file`)).status, 400);
 
-    await fetch(`${baseUrl}/search?q=${encodeURIComponent('概率 b')}&limit=5000`);
+    await fetch(`${baseUrl}/search?q=${encodeURIComponent('线性 a')}&limit=5000`);
     await fetch(`${baseUrl}/search?q=a`);
     assert.equal((await fetch(`${baseUrl}/search?q=a&limit=-1`)).status, 400);
 
@@ -67,9 +67,9 @@ test('passes parsed list, file and search parameters to the service', async () =
 
   assert.deepEqual(received, [
     ['list', null],
-    ['list', '/Users/james/Desktop/概率 统计'],
+    ['list', '/Users/alice/Desktop/线性 代数'],
     ['file', '/x'],
-    ['search', '概率 b', 100],
+    ['search', '线性 a', 100],
     ['search', 'a', 30],
     ['drop', { name: 'a b.pdf', size: 12, lastModified: 1_700_000_000_000 }],
   ]);

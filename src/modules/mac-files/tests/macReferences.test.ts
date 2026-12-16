@@ -13,7 +13,7 @@ import {
 
 describe('Mac editor paths', () => {
   it('round-trips absolute Mac paths, including spaces and Chinese', () => {
-    const macPath = '/Users/james/Desktop/概率统计B/期末 答案.pdf';
+    const macPath = '/Users/alice/Desktop/线性代数A/期末 答案.pdf';
     expect(parseMacEditorPath(toMacEditorPath(macPath))).toBe(macPath);
   });
 
@@ -26,16 +26,16 @@ describe('Mac editor paths', () => {
 
 describe('Mac chat references', () => {
   it('backticks references so paths with spaces stay whole', () => {
-    const reference = formatMacReference('/Users/james/Downloads/IELTS Writing (v2).pdf');
-    expect(reference).toBe('`mac:/Users/james/Downloads/IELTS Writing (v2).pdf`');
-    expect(extractMacReferences(`看看 ${reference} 和 ${reference}`)).toEqual(['/Users/james/Downloads/IELTS Writing (v2).pdf']);
+    const reference = formatMacReference('/Users/alice/Downloads/IELTS Writing (v2).pdf');
+    expect(reference).toBe('`mac:/Users/alice/Downloads/IELTS Writing (v2).pdf`');
+    expect(extractMacReferences(`看看 ${reference} 和 ${reference}`)).toEqual(['/Users/alice/Downloads/IELTS Writing (v2).pdf']);
   });
 
   it('appends the note once, only when the message has Mac references', () => {
     expect(appendMacReferenceNote('plain message')).toBe('plain message');
-    expect(appendMacReferenceNote('/Users/james/x without prefix')).toBe('/Users/james/x without prefix');
+    expect(appendMacReferenceNote('/Users/alice/x without prefix')).toBe('/Users/alice/x without prefix');
 
-    const withReference = `总结 ${formatMacReference('/Users/james/Desktop/a.md')}`;
+    const withReference = `总结 ${formatMacReference('/Users/alice/Desktop/a.md')}`;
     const noted = appendMacReferenceNote(withReference);
     expect(noted.startsWith(withReference)).toBe(true);
     expect(noted).toContain(MAC_REFERENCE_NOTE_MARKER);
@@ -44,7 +44,7 @@ describe('Mac chat references', () => {
   });
 
   it('shortens home paths for display only', () => {
-    expect(toDisplayMacPath('/Users/james/Desktop/a.md')).toBe('~/Desktop/a.md');
+    expect(toDisplayMacPath('/Users/alice/Desktop/a.md')).toBe('~/Desktop/a.md');
     expect(toDisplayMacPath('/Volumes/x/a.md')).toBe('/Volumes/x/a.md');
   });
 });

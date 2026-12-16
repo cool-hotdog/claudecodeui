@@ -19,10 +19,10 @@ type Fixture = {
 
 function createFixture(overrides: { maximumTextBytes?: number; stripCarriageReturns?: boolean } = {}): Fixture {
   const mac = createFakeMac({ stripCarriageReturns: overrides.stripCarriageReturns });
-  const desktop = path.join(mac.home, 'Users/james/Desktop');
-  const documents = path.join(mac.home, 'Users/james/Documents');
-  const downloads = path.join(mac.home, 'Users/james/Downloads');
-  const outside = path.join(mac.home, 'Users/james/Library');
+  const desktop = path.join(mac.home, 'Users/alice/Desktop');
+  const documents = path.join(mac.home, 'Users/alice/Documents');
+  const downloads = path.join(mac.home, 'Users/alice/Downloads');
+  const outside = path.join(mac.home, 'Users/alice/Library');
   for (const directory of [desktop, documents, downloads, outside]) {
     fs.mkdirSync(directory, { recursive: true });
   }
@@ -57,7 +57,7 @@ test('lists the three roots without calling the Mac', async () => {
 
 test('lists a directory: folders first, hides dotfiles, secrets and symlinks, keeps Chinese and spaces', async () => {
   await withFixture(async ({ service, desktop, outside }) => {
-    fs.mkdirSync(path.join(desktop, '概率统计B'));
+    fs.mkdirSync(path.join(desktop, '线性代数A'));
     fs.mkdirSync(path.join(desktop, 'IELTS Practice.app'));
     fs.writeFileSync(path.join(desktop, '推荐信.docx'), 'x');
     fs.writeFileSync(path.join(desktop, 'notes b.md'), 'x');
@@ -69,11 +69,11 @@ test('lists a directory: folders first, hides dotfiles, secrets and symlinks, ke
     const { entries } = await service.listDirectory(desktop);
     assert.deepEqual(entries.map((entry) => [entry.name, entry.type]), [
       ['IELTS Practice.app', 'directory'],
-      ['概率统计B', 'directory'],
+      ['线性代数A', 'directory'],
       ['notes b.md', 'file'],
       ['推荐信.docx', 'file'],
     ]);
-    assert.equal(entries[1].path, `${desktop}/概率统计B`);
+    assert.equal(entries[1].path, `${desktop}/线性代数A`);
   });
 });
 
@@ -250,8 +250,8 @@ test('save validates size, type, NUL bytes and never creates new files', async (
 
 test('search finds Chinese and spaced names, folders and files, and hides sensitive results', async () => {
   await withFixture(async ({ service, desktop, documents }) => {
-    fs.mkdirSync(path.join(desktop, '概率统计B/期末'), { recursive: true });
-    fs.writeFileSync(path.join(desktop, '概率统计B/期末/概率统计B_2025春.pdf'), 'x');
+    fs.mkdirSync(path.join(desktop, '线性代数A/期末'), { recursive: true });
+    fs.writeFileSync(path.join(desktop, '线性代数A/期末/线性代数A_2025春.pdf'), 'x');
     fs.mkdirSync(path.join(desktop, 'IELTS Practice.app'));
     fs.writeFileSync(path.join(documents, 'IELTS notes (v2).md'), 'x');
     fs.writeFileSync(path.join(desktop, 'api_key.docx'), 'x');
@@ -260,10 +260,10 @@ test('search finds Chinese and spaced names, folders and files, and hides sensit
     fs.mkdirSync(path.join(desktop, 'node_modules/pkg'), { recursive: true });
     fs.writeFileSync(path.join(desktop, 'node_modules/pkg/ielts.js'), 'x');
 
-    const chinese = await service.search('概率', 20);
+    const chinese = await service.search('线性', 20);
     assert.deepEqual(chinese.results.map((entry) => [entry.type, entry.name]), [
-      ['directory', '概率统计B'],
-      ['file', '概率统计B_2025春.pdf'],
+      ['directory', '线性代数A'],
+      ['file', '线性代数A_2025春.pdf'],
     ]);
 
     const spaced = await service.search('ielts', 20);
