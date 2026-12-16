@@ -4,7 +4,8 @@ export { default as MacFilesPanel } from '@/modules/mac-files/MacFilesPanel';
 export { macFilesApi, MacFilesRequestError } from '@/modules/mac-files/utils/macFilesApi';
 export { getMacPreviewMode, parseMacEditorPath } from '@/modules/mac-files/utils/macReferences';
 export { getMacText } from '@/modules/mac-files/utils/macText';
-// Chat composer: `@` search, drop-to-reference and the Claude note for Mac references.
+// Chat composer: connection state beside the scheduling action, `@` search, drop-to-reference and the Claude note for Mac references.
+export { MacStatusIndicator } from '@/modules/mac-files/MacStatusIndicator';
 export { appendMacReferenceNote } from '@/modules/mac-files/utils/macReferences';
 export { useMacMentionSearch } from '@/modules/mac-files/hooks/useMacMentionSearch';
 export type { MacMentionItem } from '@/modules/mac-files/hooks/useMacMentionSearch';
