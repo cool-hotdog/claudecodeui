@@ -14,6 +14,13 @@
  * inline math and a `$$` alone on its line opens a display block, so both
  * notations survive the translation.
  *
+ * A lone `$` is still never handed to remark-math. Instead a single-dollar
+ * pair is rewritten to `$$…$$` here only when it passes Pandoc's
+ * `tex_math_dollars` rule: the opening `$` is followed by a non-space, the
+ * closing `$` is preceded by a non-space and not followed by a digit, and the
+ * pair stays inside one paragraph. Models write `$x$` whatever they are told,
+ * and the rule is what keeps "costs $5 and $7" and "from $5 to $10" as prose.
+ *
  * Code is never rewritten: fenced blocks, indented blocks and inline code spans
  * are masked out before any delimiter is matched, so LaTeX quoted as an example
  * stays literal.
@@ -33,6 +40,12 @@ const LATEX_DELIMITER_PATTERN = /\\\\|\\[()[\]]/g;
 
 /** Cheap bail-out: no opener, nothing to do. Runs on every rendered message. */
 const LATEX_OPENER_PATTERN = /\\[([]/;
+
+/** Cheap bail-out for the single-dollar pass. */
+const DOLLAR_PATTERN = /\$/;
+
+/** Read with lastIndex at a line start: that line is blank, so a paragraph ends. */
+const BLANK_LINE_AHEAD_PATTERN = /[ \t]*(?:\n|$)/y;
 
 /** A blank line, which would end the paragraph a `$$…$$` inline run lives in. */
 const BLANK_LINE_PATTERN = /\n[ \t]*\n/;
@@ -62,26 +75,159 @@ type DelimiterEdit = { start: number; end: number; value: string };
  * normalizeInlineCodeFences has settled the code spans this reads.
  */
 export function normalizeLatexDelimiters(text: string): string {
-  if (!text || typeof text !== 'string' || !LATEX_OPENER_PATTERN.test(text)) {
+  if (!text || typeof text !== 'string') {
+    return text;
+  }
+  // The bracket pass runs first so the single-dollar pass sees every formula it
+  // produced as an already-closed `$$` run and leaves a `$` inside one alone.
+  return normalizeSingleDollarMath(normalizeBracketDelimiters(text));
+}
+
+function normalizeBracketDelimiters(text: string): string {
+  if (!LATEX_OPENER_PATTERN.test(text)) {
     return text;
   }
   try {
-    const codeMask = buildCodeMask(text);
-    const edits = planDelimiterEdits(text, codeMask);
-    if (edits.length === 0) {
-      return text;
-    }
-
-    let result = '';
-    let cursor = 0;
-    for (const edit of edits) {
-      result += text.slice(cursor, edit.start) + edit.value;
-      cursor = edit.end;
-    }
-    return result + text.slice(cursor);
+    return applyEdits(text, planDelimiterEdits(text, buildCodeMask(text)));
   } catch {
     return text;
   }
+}
+
+function normalizeSingleDollarMath(text: string): string {
+  if (!DOLLAR_PATTERN.test(text)) {
+    return text;
+  }
+  try {
+    const mask = buildCodeMask(text);
+    maskDoubleDollarMath(text, mask);
+    return applyEdits(text, planSingleDollarEdits(text, mask));
+  } catch {
+    return text;
+  }
+}
+
+function applyEdits(text: string, edits: DelimiterEdit[]): string {
+  if (edits.length === 0) {
+    return text;
+  }
+  let result = '';
+  let cursor = 0;
+  for (const edit of edits) {
+    result += text.slice(cursor, edit.start) + edit.value;
+    cursor = edit.end;
+  }
+  return result + text.slice(cursor);
+}
+
+/**
+ * Masks every `$$` run outside code, and everything between a pair of them, so
+ * the single-dollar pass never reads a `$` that belongs to `$$` math. Runs pair
+ * in order, which covers both inline `$$x$$` and a display block fenced by `$$`
+ * lines. An unpaired run masks only itself.
+ */
+function maskDoubleDollarMath(text: string, mask: Uint8Array): void {
+  let openAt = -1;
+  let index = 0;
+  while (index < text.length) {
+    if (mask[index]) {
+      index += 1;
+      continue;
+    }
+    if (text[index] === '\\') {
+      index += 2;
+      continue;
+    }
+    if (text[index] !== '$' || text[index + 1] !== '$') {
+      index += 1;
+      continue;
+    }
+    let runEnd = index;
+    while (runEnd < text.length && text[runEnd] === '$') {
+      runEnd += 1;
+    }
+    if (openAt < 0) {
+      openAt = index;
+      mask.fill(1, index, runEnd);
+    } else {
+      mask.fill(1, openAt, runEnd);
+      openAt = -1;
+    }
+    index = runEnd;
+  }
+}
+
+const isWhitespace = (character: string | undefined): boolean =>
+  character === undefined || /\s/.test(character);
+
+const isDigit = (character: string | undefined): boolean =>
+  character !== undefined && character >= '0' && character <= '9';
+
+/**
+ * Pairs single `$` delimiters by Pandoc's rule and turns each pair into an
+ * inline `$$ … $$`. A `$` that finds no valid partner is left as literal text,
+ * which is what remark-math does with it anyway.
+ */
+function planSingleDollarEdits(text: string, mask: Uint8Array): DelimiterEdit[] {
+  const edits: DelimiterEdit[] = [];
+  let index = 0;
+  while (index < text.length) {
+    if (mask[index]) {
+      index += 1;
+      continue;
+    }
+    if (text[index] === '\\') {
+      index += 2;
+      continue;
+    }
+    if (text[index] !== '$' || isWhitespace(text[index + 1])) {
+      index += 1;
+      continue;
+    }
+
+    const closeAt = findSingleDollarClose(text, index + 1, mask);
+    if (closeAt < 0) {
+      index += 1;
+      continue;
+    }
+    // The spaces are stripped again by micromark, and they keep a `$` at the
+    // edge of the formula from lengthening the delimiter run.
+    edits.push({ start: index, end: index + 1, value: '$$ ' });
+    edits.push({ start: closeAt, end: closeAt + 1, value: ' $$' });
+    index = closeAt + 1;
+  }
+  return edits;
+}
+
+/** The first `$` after `from` that may close a single-dollar formula, or -1. */
+function findSingleDollarClose(text: string, from: number, mask: Uint8Array): number {
+  let index = from;
+  while (index < text.length) {
+    // Inline math cannot run into code or `$$` math, nor across a paragraph break.
+    if (mask[index]) {
+      return -1;
+    }
+    const character = text[index];
+    if (character === '\n') {
+      BLANK_LINE_AHEAD_PATTERN.lastIndex = index + 1;
+      if (BLANK_LINE_AHEAD_PATTERN.test(text)) {
+        return -1;
+      }
+    }
+    if (character === '\\') {
+      index += 2;
+      continue;
+    }
+    if (
+      character === '$'
+      && !isWhitespace(text[index - 1])
+      && !isDigit(text[index + 1])
+    ) {
+      return index;
+    }
+    index += 1;
+  }
+  return -1;
 }
 
 /**

@@ -86,6 +86,38 @@ test('dollar amounts and $$ math keep the behaviour singleDollarTextMath was tur
   assert.equal(displayDollars.querySelectorAll('.katex-display').length, 1);
 });
 
+test('single-dollar math that passes the Pandoc rule renders inline', () => {
+  const container = renderChatMarkdown('Let $x$ be real and $x^2 + y_1 = z$ hold.');
+  assert.equal(container.querySelectorAll('.katex').length, 2);
+  assert.equal(container.querySelectorAll('.katex-display').length, 0);
+  assert.ok(!container.textContent?.includes('$'), 'a raw $ delimiter reached the DOM');
+  const annotations = [...container.querySelectorAll('annotation')].map((node) => node.textContent);
+  assert.deepEqual(annotations, ['x', 'x^2 + y_1 = z']);
+});
+
+test('dollar amounts the Pandoc rule rejects stay prose', () => {
+  for (const sentence of [
+    'from $5 to $10',
+    'it costs $5, or $6 with tax',
+    'pay $5/$6 per seat',
+    'a $ 5 fee and a 5 $ fee',
+    'only $20 today',
+  ]) {
+    assert.equal(normalizeLatexDelimiters(sentence), sentence, sentence);
+    const container = renderChatMarkdown(sentence);
+    assert.equal(container.querySelectorAll('.katex').length, 0, sentence);
+  }
+});
+
+test('the single-dollar pass leaves code, escapes, $$ math and paragraph breaks alone', () => {
+  assert.equal(normalizeLatexDelimiters('`$x$` and\n\n```\n$y$\n```'), '`$x$` and\n\n```\n$y$\n```');
+  assert.equal(normalizeLatexDelimiters(String.raw`\$x\$ stays`), String.raw`\$x\$ stays`);
+  assert.equal(normalizeLatexDelimiters('$$\\text{$a$}$$'), '$$\\text{$a$}$$');
+  assert.equal(normalizeLatexDelimiters(String.raw`\(\text{$a$}\)`), String.raw`$$ \text{$a$} $$`);
+  assert.equal(normalizeLatexDelimiters('$a\n\nb$'), '$a\n\nb$');
+  assert.equal(normalizeLatexDelimiters('$a\nb$'), '$$ a\nb $$');
+});
+
 test('an escaped backslash does not open math and an unmatched opener stays text', () => {
   assert.equal(normalizeLatexDelimiters(String.raw`a \\(b\) c`), String.raw`a \\(b\) c`);
   assert.equal(normalizeLatexDelimiters(String.raw`open at C:\(dir) only`), String.raw`open at C:\(dir) only`);
